@@ -79,7 +79,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.danmotive.qrscanner.R
 import com.danmotive.qrscanner.ui.components.ResultCard
-import com.danmotive.qrscanner.ui.core.isWebUrl
+import com.danmotive.qrscanner.ui.core.isOpenableLink
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -99,7 +99,6 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-// ML Kit reports boxes in the full, rotated image, not relative to cropRect.
 @androidx.annotation.OptIn(ExperimentalGetImage::class)
 private fun uprightCropRect(image: ImageProxy): RectF {
     val crop = image.cropRect
@@ -156,7 +155,6 @@ fun ScanScreen(
         onDispose { screenActive.set(false) }
     }
 
-    // Применяем зум в пределах, которые поддерживает камера.
     fun applyZoom(target: Float) {
         val control = camera?.cameraControl ?: return
         val zoomState = camera?.cameraInfo?.zoomState?.value ?: return
@@ -316,7 +314,6 @@ fun ScanScreen(
                     }
                 }
 
-                // Wait for layout so Preview and ImageAnalysis share a valid ViewPort.
                 val bindCamera = Runnable {
                     if (view != null && !disposed.get()) {
                         val future = ProcessCameraProvider.getInstance(context)
@@ -444,7 +441,6 @@ fun ScanScreen(
                     torchOn = false
                     zoomRatio = 1f
                     synchronized(scannerLock) {
-                        // An in-flight ML Kit task still owns its ImageProxy.
                         if (!processing) {
                             scanner?.close()
                             scanner = null
@@ -512,9 +508,10 @@ fun ScanScreen(
                 // Кнопка открытия ссылки
                 onOpenLink = {
                     try {
-                        if (!isWebUrl(value)) throw IllegalArgumentException()
+                        if (!isOpenableLink(value)) throw IllegalArgumentException()
                         context.startActivity(
-                            Intent(Intent.ACTION_VIEW, value.toUri())
+                            Intent(Intent.ACTION_VIEW, value.trim().toUri().normalizeScheme())
+                                .addCategory(Intent.CATEGORY_BROWSABLE)
                         )
                     } catch (_: RuntimeException) {
                         Toast.makeText(
@@ -544,7 +541,7 @@ fun ScanScreen(
                     .padding(16.dp)
             )
         }
-        // Жест «щипок» для зума поверх превью
+        // Жест зума
         if (result == null && hasPermission) {
             Box(
                 modifier = Modifier
@@ -589,6 +586,7 @@ fun ScanScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 32.dp)
+                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
             ) {
                 Text(stringResource(R.string.scan_from_photo))
             }
@@ -616,9 +614,7 @@ fun ScanScreen(
                 )
             }
         }
-
-        // Индикатор зума: показывается, когда есть приближение.
-        // Тап по нему возвращает 1×.
+        // Индикатор зума
         if (hasPermission && result == null && zoomRatio > 1.01f) {
             Surface(
                 shape = CircleShape,
@@ -642,22 +638,19 @@ fun ScanScreen(
     }
 }
 
-/**
- * Рамка-прицел в центре экрана: четыре скруглённых уголка.
- */
+// Прицел сканера
 @Composable
 private fun ScanReticle(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
-        val stroke = 3.dp.toPx()
-        val shadowStroke = stroke * 2.2f
+        val strokeWidth = 3.dp.toPx()
+        val edgeInset = strokeWidth / 2f
         val arm = 32.dp.toPx()
         val radius = 14.dp.toPx()
-        val inset = shadowStroke / 2f
 
-        val left = inset
-        val top = inset
-        val right = size.width - inset
-        val bottom = size.height - inset
+        val left = edgeInset
+        val top = edgeInset
+        val right = size.width - edgeInset
+        val bottom = size.height - edgeInset
 
         fun cornerPath(x: Float, y: Float, dx: Float, dy: Float): Path =
             Path().apply {
@@ -674,20 +667,11 @@ private fun ScanReticle(modifier: Modifier = Modifier) {
             cornerPath(right, bottom, -1f, -1f)
         )
 
-        // Тёмная подложка — чтобы рамка читалась на светлом фоне.
-        paths.forEach { path ->
-            drawPath(
-                path = path,
-                color = Color.Black.copy(alpha = 0.35f),
-                style = Stroke(width = shadowStroke, cap = StrokeCap.Round)
-            )
-        }
-
         paths.forEach { path ->
             drawPath(
                 path = path,
                 color = Color.White,
-                style = Stroke(width = stroke, cap = StrokeCap.Round)
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
             )
         }
     }

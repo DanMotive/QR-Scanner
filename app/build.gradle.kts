@@ -24,8 +24,8 @@ android {
         applicationId = "com.danmotive.qrscanner"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.2"
+        versionCode = 2
+        versionName = "0.3"
     }
     val keystorePath = System.getenv("KEYSTORE_PATH")
 

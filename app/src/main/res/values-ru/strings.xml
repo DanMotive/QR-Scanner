@@ -19,6 +19,7 @@
     <string name="camera_error">Ошибка камеры: %1$s</string>
     <string name="copy">Копировать</string>
     <string name="open_link">Открыть ссылку</string>
+    <string name="open_in_app">Открыть в приложении</string>
     <string name="error_link">Нет приложения, открывающего эту ссылку</string>
     <string name="copied">Скопировано</string>
     <string name="generator_hint">Текст, ссылка или цифры</string>
@@ -48,6 +49,8 @@
     <string name="zoom_reset">Сбросить зум</string>
     <string name="about_version">Версия %1$s</string>
     <string name="about_description">Простой сканер и генератор QR-кодов. Ничего лишнего.</string>
+    <string name="settings_section_preferences">Настройки</string>
+    <string name="settings_section_project">Проект</string>
     <string name="settings_theme">Тема</string>
     <string name="settings_theme_system">Системная</string>
     <string name="settings_theme_light">Светлая</string>

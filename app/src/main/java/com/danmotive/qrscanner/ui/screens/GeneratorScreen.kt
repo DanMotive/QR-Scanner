@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
@@ -87,7 +86,7 @@ fun GeneratorScreen(modifier: Modifier = Modifier) {
                     Text(stringResource(selectedFormat.labelResource()))
                     Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                 }
-
+                        // Выпадающее меню с выбором типа кода
                 DropdownMenu(
                     expanded = formatMenuExpanded,
                     onDismissRequest = { formatMenuExpanded = false }
@@ -114,7 +113,7 @@ fun GeneratorScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
-
+            // Текстовое поле
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
@@ -133,7 +132,7 @@ fun GeneratorScreen(modifier: Modifier = Modifier) {
                     .fillMaxWidth()
                     .aspectRatio(matrix.width.toFloat() / matrix.height),
                 color = Color.White,
-                shape = RoundedCornerShape(12.dp)
+                shape = MaterialTheme.shapes.medium
             ) {
                 Image(
                     bitmap = bitmap.asImageBitmap(),

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
@@ -24,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.danmotive.qrscanner.R
+import com.danmotive.qrscanner.ui.core.isOpenableLink
 import com.danmotive.qrscanner.ui.core.isWebUrl
 
 @Composable
@@ -36,7 +36,7 @@ fun ResultCard(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
@@ -60,12 +60,16 @@ fun ResultCard(
             Spacer(modifier = Modifier.height(16.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (isWebUrl(value)) {
+                if (isOpenableLink(value)) {
                     Button(
                         onClick = onOpenLink,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(stringResource(R.string.open_link))
+                        Text(
+                            stringResource(
+                                if (isWebUrl(value)) R.string.open_link else R.string.open_in_app
+                            )
+                        )
                     }
                 }
                 Button(
