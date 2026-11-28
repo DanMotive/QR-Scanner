@@ -2,11 +2,11 @@ package com.danmotive.qrscanner.ui.screens
 
 import android.Manifest
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.RectF
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
@@ -53,7 +53,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -80,14 +79,15 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.danmotive.qrscanner.R
 import com.danmotive.qrscanner.ui.components.ResultCard
+import com.danmotive.qrscanner.ui.core.isWebUrl
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -97,6 +97,20 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+// ML Kit reports boxes in the full, rotated image, not relative to cropRect.
+@androidx.annotation.OptIn(ExperimentalGetImage::class)
+private fun uprightCropRect(image: ImageProxy): RectF {
+    val crop = image.cropRect
+    val width = image.width.toFloat()
+    val height = image.height.toFloat()
+    return when (image.imageInfo.rotationDegrees) {
+        90 -> RectF(height - crop.bottom, crop.left.toFloat(), height - crop.top, crop.right.toFloat())
+        180 -> RectF(width - crop.right, height - crop.bottom, width - crop.left, height - crop.top)
+        270 -> RectF(crop.top.toFloat(), width - crop.right, crop.bottom.toFloat(), width - crop.left)
+        else -> RectF(crop)
+    }
 }
 
 @Composable
@@ -134,6 +148,13 @@ fun ScanScreen(
     val scanned = remember { AtomicBoolean(result != null) }
     var torchOn by remember { mutableStateOf(false) }
     var zoomRatio by remember { mutableFloatStateOf(1f) }
+    val screenActive = remember { AtomicBoolean(true) }
+    val photoInFlight = remember { AtomicBoolean(false) }
+
+    DisposableEffect(Unit) {
+        screenActive.set(true)
+        onDispose { screenActive.set(false) }
+    }
 
     // Применяем зум в пределах, которые поддерживает камера.
     fun applyZoom(target: Float) {
@@ -166,56 +187,51 @@ fun ScanScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
 
-        if (uri != null) {
+        if (uri != null && screenActive.get()) {
+            photoInFlight.set(true)
             result = null
             error = null
             scanned.set(true)
+            var photoScanner: BarcodeScanner? = null
 
             try {
                 val image = InputImage.fromFilePath(context, uri)
-
-                val photoScanner = BarcodeScanning.getClient(
+                val client = BarcodeScanning.getClient(
                     BarcodeScannerOptions.Builder()
                         .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
                         .build()
                 )
-
-                photoScanner.process(image)
+                photoScanner = client
+                client.process(image)
                     .addOnSuccessListener { barcodes ->
-                        val barcode = barcodes.firstOrNull()
-
-                        val value = barcode?.rawValue ?: barcode?.displayValue
+                        if (!screenActive.get()) return@addOnSuccessListener
+                        val value = barcodes.firstNotNullOfOrNull {
+                            it.rawValue ?: it.displayValue
+                        }
                         if (value != null) {
                             result = value
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         } else {
-                            Toast.makeText(
-                                context,
-                                qrNotFoundMessage,
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            scanned.set(false)
+                            Toast.makeText(context, qrNotFoundMessage, Toast.LENGTH_SHORT).show()
                         }
                     }
                     .addOnFailureListener {
-                        Toast.makeText(
-                            context,
-                            scanErrorMessage,
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        scanned.set(false)
+                        if (screenActive.get()) {
+                            Toast.makeText(context, scanErrorMessage, Toast.LENGTH_SHORT).show()
+                        }
                     }
                     .addOnCompleteListener {
-                        photoScanner.close()
+                        client.close()
+                        photoInFlight.set(false)
+                        if (screenActive.get()) scanned.set(result != null)
                     }
-
             } catch (_: Exception) {
-                scanned.set(false)
-                Toast.makeText(
-                    context,
-                    imageOpenErrorMessage,
-                    Toast.LENGTH_SHORT
-                ).show()
+                photoScanner?.close()
+                photoInFlight.set(false)
+                scanned.set(result != null)
+                if (screenActive.get()) {
+                    Toast.makeText(context, imageOpenErrorMessage, Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -246,7 +262,7 @@ fun ScanScreen(
     }
 
     LaunchedEffect(result) {
-        scanned.set(result != null)
+        scanned.set(result != null || photoInFlight.get())
         if (result != null) {
             if (camera?.cameraInfo?.hasFlashUnit() == true) {
                 camera?.cameraControl?.enableTorch(false)
@@ -274,176 +290,166 @@ fun ScanScreen(
                     .fillMaxSize()
             )
 
-            DisposableEffect(previewView, lifecycleOwner) {
+            DisposableEffect(previewView, lifecycleOwner, previewSize) {
                 val view = previewView
+                val disposed = AtomicBoolean(false)
                 val executor = Executors.newSingleThreadExecutor()
-
-                val options = BarcodeScannerOptions.Builder()
-                    .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
-                    .build()
-
-                val scanner = AtomicReference<BarcodeScanner?>(null)
-
+                val directExecutor = Executor { it.run() }
+                val scannerLock = Any()
+                var scanner: BarcodeScanner? = null
+                var processing = false
                 var cameraProvider: ProcessCameraProvider? = null
+                var boundPreview: Preview? = null
+                var boundAnalysis: ImageAnalysis? = null
 
-                if (view != null) {
-                    val future = ProcessCameraProvider.getInstance(context)
-
-                    future.addListener({
-                        val provider = future.get()
-                        cameraProvider = provider
-
-                        val preview = Preview.Builder()
-                            .build()
-                            .also {
-                                it.surfaceProvider = view.surfaceProvider
-                            }
-
-                        val analysis = ImageAnalysis.Builder()
-                            .setBackpressureStrategy(
-                                ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
-                            )
-                            .build()
-
-                        analysis.setAnalyzer(
-                            executor,
-                            object : ImageAnalysis.Analyzer {
-                                @androidx.annotation.OptIn(ExperimentalGetImage::class)
-                                override fun analyze(imageProxy: ImageProxy) {
-                                    val mediaImage = imageProxy.image
-
-                                    if (mediaImage == null || scanned.get()) {
-                                        imageProxy.close()
-                                        return
-                                    }
-
-                                    val inputImage = InputImage.fromMediaImage(
-                                        mediaImage,
-                                        imageProxy.imageInfo.rotationDegrees
-                                    )
-
-                                    val client = scanner.get()
-                                        ?: BarcodeScanning.getClient(options)
-                                            .also { scanner.set(it) }
-
-                                    client.process(inputImage)
-                                        .addOnSuccessListener(
-                                            ContextCompat.getMainExecutor(context)
-                                        ) { barcodes ->
-                                            // ML Kit отдаёт координаты в повёрнутом кадре,
-                                            // поэтому для 90/270 меняем местами стороны.
-                                            val rotation =
-                                                imageProxy.imageInfo.rotationDegrees
-                                            val uprightWidth: Int
-                                            val uprightHeight: Int
-                                            if (rotation == 90 || rotation == 270) {
-                                                uprightWidth = imageProxy.height
-                                                uprightHeight = imageProxy.width
-                                            } else {
-                                                uprightWidth = imageProxy.width
-                                                uprightHeight = imageProxy.height
-                                            }
-
-                                            // Видимая на экране часть кадра (FILL_CENTER).
-                                            val viewWidth = previewSize.width.toFloat()
-                                            val viewHeight = previewSize.height.toFloat()
-                                            val visibleWidth =
-                                                if (viewWidth > 0f && viewHeight > 0f) {
-                                                    min(
-                                                        uprightWidth.toFloat(),
-                                                        uprightHeight * viewWidth / viewHeight
-                                                    )
-                                                } else {
-                                                    uprightWidth.toFloat()
-                                                }
-
-                                            // Половина стороны прицела в пикселях кадра.
-                                            val halfSide =
-                                                visibleWidth * RETICLE_WIDTH_FRACTION / 2f
-                                            val centerX = uprightWidth / 2f
-                                            val centerY = uprightHeight / 2f
-
-                                            // Берём только коды, чей центр попал в прицел,
-                                            // и из них — самый близкий к центру.
-                                            val value = barcodes
-                                                .asSequence()
-                                                .filter { it.rawValue != null }
-                                                .mapNotNull { barcode ->
-                                                    val box = barcode.boundingBox
-                                                        ?: return@mapNotNull null
-                                                    val dx = box.centerX() - centerX
-                                                    val dy = box.centerY() - centerY
-                                                    if (abs(dx) <= halfSide &&
-                                                        abs(dy) <= halfSide
-                                                    ) {
-                                                        dx * dx + dy * dy to barcode
-                                                    } else {
-                                                        null
-                                                    }
-                                                }
-                                                .minByOrNull { it.first }
-                                                ?.second
-                                                ?.rawValue
-                                            if (value != null && scanned.compareAndSet(
-                                                    false,
-                                                    true
-                                                )
-                                            ) {
-                                                result = value
-                                                haptic.performHapticFeedback(
-                                                    HapticFeedbackType.LongPress
-                                                )
-                                            }
-                                        }
-                                        .addOnCompleteListener {
-                                            imageProxy.close()
-                                        }
-                                }
-                            }
-                        )
-
+                fun finishFrame(imageProxy: ImageProxy) {
+                    synchronized(scannerLock) {
                         try {
-                            provider.unbindAll()
+                            imageProxy.close()
+                        } finally {
+                            processing = false
+                            if (disposed.get()) {
+                                scanner?.close()
+                                scanner = null
+                            }
+                        }
+                    }
+                }
 
-                            // ViewPort связывает кроп анализа с превью: зум влияет
-                            // и на распознавание, а не только на картинку.
-                            val viewPort = view.viewPort
-                            camera = if (viewPort != null) {
+                // Wait for layout so Preview and ImageAnalysis share a valid ViewPort.
+                val bindCamera = Runnable {
+                    if (view != null && !disposed.get()) {
+                        val future = ProcessCameraProvider.getInstance(context)
+                        future.addListener({
+                            if (disposed.get()) return@addListener
+                            try {
+                                val provider = future.get()
+                                val viewPort = view.viewPort ?: return@addListener
+                                val rotation = view.display?.rotation ?: return@addListener
+                                cameraProvider = provider
+                                val preview = Preview.Builder()
+                                    .setTargetRotation(rotation)
+                                    .build().also { it.surfaceProvider = view.surfaceProvider }
+                                val analysis = ImageAnalysis.Builder()
+                                    .setTargetRotation(rotation)
+                                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                    .build()
+                                boundPreview = preview
+                                boundAnalysis = analysis
+
+                                analysis.setAnalyzer(executor, object : ImageAnalysis.Analyzer {
+                                    @androidx.annotation.OptIn(ExperimentalGetImage::class)
+                                    override fun analyze(imageProxy: ImageProxy) {
+                                        synchronized(scannerLock) {
+                                            if (disposed.get() || scanned.get() || photoInFlight.get()) {
+                                                imageProxy.close()
+                                                return
+                                            }
+                                            val mediaImage = imageProxy.image
+                                            if (mediaImage == null) {
+                                                imageProxy.close()
+                                                return
+                                            }
+                                            processing = true
+                                            try {
+                                                val image = InputImage.fromMediaImage(
+                                                    mediaImage, imageProxy.imageInfo.rotationDegrees
+                                                )
+                                                val crop = uprightCropRect(imageProxy)
+                                                val client = scanner ?: BarcodeScanning.getClient(
+                                                    BarcodeScannerOptions.Builder()
+                                                        .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
+                                                        .build()
+                                                ).also { scanner = it }
+                                                client.process(image)
+                                                    .addOnSuccessListener { barcodes ->
+                                                        if (disposed.get() || !screenActive.get() ||
+                                                            photoInFlight.get() ||
+                                                            !lifecycleOwner.lifecycle.currentState
+                                                                .isAtLeast(Lifecycle.State.RESUMED)
+                                                        ) return@addOnSuccessListener
+
+                                                        val width = previewSize.width.toFloat()
+                                                        val height = previewSize.height.toFloat()
+                                                        if (width <= 0f || height <= 0f) {
+                                                            return@addOnSuccessListener
+                                                        }
+                                                        val visibleWidth = min(
+                                                            crop.width(), crop.height() * width / height
+                                                        )
+                                                        val visibleHeight = min(
+                                                            crop.height(), crop.width() * height / width
+                                                        )
+                                                        val halfSide = min(visibleWidth, visibleHeight) *
+                                                            RETICLE_WIDTH_FRACTION / 2f
+                                                        val value = barcodes.asSequence()
+                                                            .filter { it.rawValue != null }
+                                                            .mapNotNull { barcode ->
+                                                                val box = barcode.boundingBox
+                                                                    ?: return@mapNotNull null
+                                                                val dx = box.exactCenterX() - crop.centerX()
+                                                                val dy = box.exactCenterY() - crop.centerY()
+                                                                if (abs(dx) <= halfSide && abs(dy) <= halfSide) {
+                                                                    dx * dx + dy * dy to barcode.rawValue
+                                                                } else null
+                                                            }
+                                                            .minByOrNull { it.first }?.second
+                                                        if (value != null && scanned.compareAndSet(false, true)) {
+                                                            result = value
+                                                            haptic.performHapticFeedback(
+                                                                HapticFeedbackType.LongPress
+                                                            )
+                                                        }
+                                                    }
+                                                    .addOnCompleteListener(directExecutor) {
+                                                        finishFrame(imageProxy)
+                                                    }
+                                            } catch (_: Exception) {
+                                                finishFrame(imageProxy)
+                                            }
+                                        }
+                                    }
+                                })
+
                                 val group = UseCaseGroup.Builder()
                                     .addUseCase(preview)
                                     .addUseCase(analysis)
                                     .setViewPort(viewPort)
                                     .build()
-                                provider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    CameraSelector.DEFAULT_BACK_CAMERA,
-                                    group
+                                camera = provider.bindToLifecycle(
+                                    lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, group
                                 )
-                            } else {
-                                provider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    CameraSelector.DEFAULT_BACK_CAMERA,
-                                    preview,
-                                    analysis
-                                )
+                                error = null
+                                camera?.cameraInfo?.zoomState?.value?.let { zoomRatio = it.zoomRatio }
+                            } catch (e: Exception) {
+                                if (!disposed.get()) error = e.message
                             }
-
-                            camera?.cameraInfo?.zoomState?.value?.let {
-                                zoomRatio = it.zoomRatio
-                            }
-                        } catch (e: Exception) {
-                            error = e.message
-                        }
-
-                    }, ContextCompat.getMainExecutor(context))
+                        }, ContextCompat.getMainExecutor(context))
+                    }
+                }
+                if (view != null && previewSize.width > 0 && previewSize.height > 0) {
+                    view.post(bindCamera)
                 }
 
                 onDispose {
+                    disposed.set(true)
+                    view?.removeCallbacks(bindCamera)
+                    boundAnalysis?.clearAnalyzer()
+                    val preview = boundPreview
+                    val analysis = boundAnalysis
+                    if (preview != null && analysis != null) {
+                        cameraProvider?.unbind(preview, analysis)
+                    }
                     camera = null
                     torchOn = false
                     zoomRatio = 1f
-                    cameraProvider?.unbindAll()
-                    scanner.get()?.close()
+                    synchronized(scannerLock) {
+                        // An in-flight ML Kit task still owns its ImageProxy.
+                        if (!processing) {
+                            scanner?.close()
+                            scanner = null
+                        }
+                    }
                     executor.shutdown()
                 }
             }
@@ -506,10 +512,11 @@ fun ScanScreen(
                 // Кнопка открытия ссылки
                 onOpenLink = {
                     try {
+                        if (!isWebUrl(value)) throw IllegalArgumentException()
                         context.startActivity(
                             Intent(Intent.ACTION_VIEW, value.toUri())
                         )
-                    } catch (_: ActivityNotFoundException) {
+                    } catch (_: RuntimeException) {
                         Toast.makeText(
                             context,
                             openErrorMessage,
@@ -553,7 +560,7 @@ fun ScanScreen(
         // Прицел и подсказка в центре
         if (result == null && hasPermission) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val reticleSize = maxWidth * RETICLE_WIDTH_FRACTION
+                val reticleSize = minOf(maxWidth, maxHeight) * RETICLE_WIDTH_FRACTION
 
                 ScanReticle(
                     modifier = Modifier
