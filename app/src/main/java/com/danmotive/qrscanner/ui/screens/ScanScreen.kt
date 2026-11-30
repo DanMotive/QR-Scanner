@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,6 +91,9 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -126,6 +130,7 @@ fun ScanScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     val openErrorMessage = stringResource(R.string.error_link)
     val copiedMessage = stringResource(R.string.copied)
     val qrNotFoundMessage = stringResource(R.string.qr_not_found)
@@ -199,46 +204,54 @@ fun ScanScreen(
             result = null
             error = null
             scanned.set(true)
-            var photoScanner: BarcodeScanner? = null
 
-            try {
-                val image = InputImage.fromFilePath(context, uri)
-                val client = BarcodeScanning.getClient(
-                    BarcodeScannerOptions.Builder()
-                        .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
-                        .build()
-                )
-                photoScanner = client
-                client.process(image)
-                    .addOnSuccessListener { barcodes ->
-                        if (!screenActive.get()) return@addOnSuccessListener
-                        val value = barcodes.firstNotNullOfOrNull {
-                            it.rawValue ?: it.displayValue
-                        }
-                        if (value != null) {
-                            result = value
-                            onScanned(value)
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        } else {
-                            Toast.makeText(context, qrNotFoundMessage, Toast.LENGTH_SHORT).show()
-                        }
+            scope.launch {
+                var photoScanner: BarcodeScanner? = null
+
+                try {
+                    val image = withContext(Dispatchers.IO) {
+                        InputImage.fromFilePath(context, uri)
                     }
-                    .addOnFailureListener {
-                        if (screenActive.get()) {
-                            Toast.makeText(context, scanErrorMessage, Toast.LENGTH_SHORT).show()
+                    val client = withContext(Dispatchers.IO) {
+                        BarcodeScanning.getClient(
+                            BarcodeScannerOptions.Builder()
+                                .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
+                                .build()
+                        )
+                    }
+                    photoScanner = client
+                    client.process(image)
+                        .addOnSuccessListener { barcodes ->
+                            if (!screenActive.get()) return@addOnSuccessListener
+                            val value = barcodes.firstNotNullOfOrNull {
+                                it.rawValue ?: it.displayValue
+                            }
+                            if (value != null) {
+                                result = value
+                                onScanned(value)
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            } else {
+                                Toast.makeText(context, qrNotFoundMessage, Toast.LENGTH_SHORT)
+                                    .show()
+                            }
                         }
+                        .addOnFailureListener {
+                            if (screenActive.get()) {
+                                Toast.makeText(context, scanErrorMessage, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        .addOnCompleteListener {
+                            client.close()
+                            photoInFlight.set(false)
+                            if (screenActive.get()) scanned.set(result != null)
+                        }
+                } catch (_: Exception) {
+                    photoScanner?.close()
+                    photoInFlight.set(false)
+                    scanned.set(result != null)
+                    if (screenActive.get()) {
+                        Toast.makeText(context, imageOpenErrorMessage, Toast.LENGTH_SHORT).show()
                     }
-                    .addOnCompleteListener {
-                        client.close()
-                        photoInFlight.set(false)
-                        if (screenActive.get()) scanned.set(result != null)
-                    }
-            } catch (_: Exception) {
-                photoScanner?.close()
-                photoInFlight.set(false)
-                scanned.set(result != null)
-                if (screenActive.get()) {
-                    Toast.makeText(context, imageOpenErrorMessage, Toast.LENGTH_SHORT).show()
                 }
             }
         }

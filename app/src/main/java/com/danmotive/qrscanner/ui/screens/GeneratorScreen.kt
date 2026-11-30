@@ -1,6 +1,7 @@
 package com.danmotive.qrscanner.ui.screens
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -33,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +55,9 @@ import com.danmotive.qrscanner.ui.core.generatableBarcodeFormats
 import com.danmotive.qrscanner.ui.core.saveBarcodeToCache
 import com.danmotive.qrscanner.ui.core.saveBarcodeToGallery
 import com.google.zxing.BarcodeFormat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun GeneratorScreen(
@@ -77,8 +82,16 @@ fun GeneratorScreen(
         BarcodeFormat.PDF_417 -> 768 to 384
         else -> 1024 to 320
     }
-    val matrix = remember(text, selectedFormat) {
-        encodeBarcode(text, selectedFormat, width, height)
+    var barcodeBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var generatedKey by remember { mutableStateOf<Pair<String, BarcodeFormat>?>(null) }
+    LaunchedEffect(text, selectedFormat) {
+        val key = text to selectedFormat
+        delay(120)
+        val result = withContext(Dispatchers.Default) {
+            encodeBarcode(key.first, key.second, width, height)?.let(::bitMatrixToBitmap)
+        }
+        generatedKey = key
+        barcodeBitmap = result
     }
 
     Column(
@@ -143,18 +156,20 @@ fun GeneratorScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        if (matrix != null) {
-            val bitmap = remember(matrix) { bitMatrixToBitmap(matrix) }
+        val currentBitmap = barcodeBitmap
+        if (currentBitmap != null) {
+            val isReady = generatedKey == (text to selectedFormat)
+            val preview = remember(currentBitmap) { currentBitmap.asImageBitmap() }
 
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(matrix.width.toFloat() / matrix.height),
+                    .aspectRatio(currentBitmap.width.toFloat() / currentBitmap.height),
                 color = Color.White,
                 shape = MaterialTheme.shapes.medium
             ) {
                 Image(
-                    bitmap = bitmap.asImageBitmap(),
+                    bitmap = preview,
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Fit
@@ -170,12 +185,13 @@ fun GeneratorScreen(
                 // Кнопка сейва в галерею
                 Button(
                     onClick = {
-                        val uri = saveBarcodeToGallery(context, bitmap)
+                        val uri = saveBarcodeToGallery(context, currentBitmap)
                         if (uri != null) onGenerated(text)
                         Toast.makeText(
                             context, if (uri != null) savedGallery else errorGallery, Toast.LENGTH_SHORT
                         ).show()
                     },
+                    enabled = isReady,
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
@@ -189,7 +205,7 @@ fun GeneratorScreen(
                 // Кнопка поделиться
                 FilledTonalButton(
                     onClick = {
-                        val uri = saveBarcodeToCache(context, bitmap)
+                        val uri = saveBarcodeToCache(context, currentBitmap)
                         if (uri != null) {
                             onGenerated(text)
                             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -202,6 +218,7 @@ fun GeneratorScreen(
                             Toast.makeText(context, errorGallery, Toast.LENGTH_SHORT).show()
                         }
                     },
+                    enabled = isReady,
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(

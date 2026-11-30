@@ -8,7 +8,6 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
-import androidx.core.graphics.set
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.MultiFormatWriter
@@ -52,13 +51,18 @@ fun encodeBarcode(text: String, format: BarcodeFormat, width: Int, height: Int):
 }
 
 fun bitMatrixToBitmap(matrix: BitMatrix): Bitmap {
-    val bitmap = createBitmap(matrix.width, matrix.height)
-    for (y in 0 until matrix.height) {
-        for (x in 0 until matrix.width) {
-            bitmap[x, y] = if (matrix[x, y]) Color.BLACK else Color.WHITE
+    val width = matrix.width
+    val height = matrix.height
+    val pixels = IntArray(width * height)
+    var index = 0
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            pixels[index++] = if (matrix[x, y]) Color.BLACK else Color.WHITE
         }
     }
-    return bitmap
+    return createBitmap(width, height).apply {
+        setPixels(pixels, 0, width, 0, 0, width, height)
+    }
 }
 
 fun saveBarcodeToGallery(context: Context, bitmap: Bitmap): Uri? {
