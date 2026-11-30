@@ -43,7 +43,6 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -607,7 +606,7 @@ fun ScanScreen(
 
         // Кнопка импорта фотографии
         if (result == null) {
-            FilledTonalButton(
+            Button(
                 onClick = {
                     photoLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -671,12 +670,12 @@ fun ScanScreen(
                 )
             }
         }
-
+// Кнопка истории
         IconButton(
             onClick = onHistoryClick,
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 72.dp, end = 16.dp)
+                .align(Alignment.TopStart)
+                .padding(end = 16.dp)
                 .background(Color.Black.copy(alpha = 0.45f), CircleShape)
         ) {
             Icon(

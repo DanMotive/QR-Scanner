@@ -27,6 +27,16 @@ android {
         versionCode = 5
         versionName = "0.5"
     }
+
+    androidResources {
+        localeFilters += listOf("en", "ru")
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
     val keystorePath = System.getenv("KEYSTORE_PATH")
 
     signingConfigs {

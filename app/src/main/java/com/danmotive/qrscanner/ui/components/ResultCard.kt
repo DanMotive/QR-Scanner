@@ -41,7 +41,8 @@ fun ResultCard(
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.67f),
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text(
