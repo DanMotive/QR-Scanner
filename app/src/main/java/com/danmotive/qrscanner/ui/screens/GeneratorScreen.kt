@@ -15,9 +15,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -51,7 +55,11 @@ import com.danmotive.qrscanner.ui.core.saveBarcodeToGallery
 import com.google.zxing.BarcodeFormat
 
 @Composable
-fun GeneratorScreen(modifier: Modifier = Modifier) {
+fun GeneratorScreen(
+    onHistoryClick: () -> Unit,
+    onGenerated: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
     var text by rememberSaveable { mutableStateOf("") }
     var selectedFormat by rememberSaveable { mutableStateOf(BarcodeFormat.QR_CODE) }
     var formatMenuExpanded by remember { mutableStateOf(false) }
@@ -59,6 +67,7 @@ fun GeneratorScreen(modifier: Modifier = Modifier) {
     val errorGallery = stringResource(R.string.save_error)
     val savedGallery = stringResource(R.string.save_success)
     val shareTitle = stringResource(R.string.share_via)
+    val historyTitle = stringResource(R.string.history_title)
     val invalidBarcodeMessage = stringResource(R.string.barcode_invalid_input)
     val (width, height) = when (selectedFormat) {
         BarcodeFormat.QR_CODE,
@@ -79,8 +88,18 @@ fun GeneratorScreen(modifier: Modifier = Modifier) {
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            TextButton(onClick = onHistoryClick) {
+                Icon(
+                    imageVector = Icons.Filled.History,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(historyTitle)
+            }
             Box {
                 TextButton(onClick = { formatMenuExpanded = true }) {
                     Text(stringResource(selectedFormat.labelResource()))
@@ -152,12 +171,19 @@ fun GeneratorScreen(modifier: Modifier = Modifier) {
                 Button(
                     onClick = {
                         val uri = saveBarcodeToGallery(context, bitmap)
+                        if (uri != null) onGenerated(text)
                         Toast.makeText(
                             context, if (uri != null) savedGallery else errorGallery, Toast.LENGTH_SHORT
                         ).show()
                     },
                     modifier = Modifier.weight(1f)
                 ) {
+                    Icon(
+                        imageVector = Icons.Filled.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
                     Text(stringResource(R.string.save))
                 }
                 // Кнопка поделиться
@@ -165,6 +191,7 @@ fun GeneratorScreen(modifier: Modifier = Modifier) {
                     onClick = {
                         val uri = saveBarcodeToCache(context, bitmap)
                         if (uri != null) {
+                            onGenerated(text)
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "image/png"
                                 putExtra(Intent.EXTRA_STREAM, uri)
@@ -177,6 +204,12 @@ fun GeneratorScreen(modifier: Modifier = Modifier) {
                     },
                     modifier = Modifier.weight(1f)
                 ) {
+                    Icon(
+                        imageVector = Icons.Filled.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
                     Text(stringResource(R.string.share))
                 }
             }

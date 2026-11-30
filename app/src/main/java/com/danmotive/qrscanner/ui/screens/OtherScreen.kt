@@ -6,15 +6,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -61,6 +63,7 @@ fun OtherScreen(
     updateState: UpdateState,
     nextUpdateCheckAt: Long?,
     onCheckUpdates: () -> Unit,
+    onHistoryClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -91,9 +94,9 @@ fun OtherScreen(
     val updatesValue = when {
         updateState is UpdateState.Checking -> checkingUpdatesText
         updateState is UpdateState.Available -> availableUpdateText
+        updateState == UpdateState.Error -> updateErrorText
         nextUpdateCheckAt != null -> rateLimitedText
         updateState == UpdateState.NoUpdates -> noUpdatesText
-        updateState == UpdateState.Error -> updateErrorText
         else -> null
     }
 
@@ -179,6 +182,17 @@ fun OtherScreen(
             )
         }
 
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            SettingRow(
+                title = stringResource(R.string.history_title),
+                onClick = onHistoryClick
+            )
+        }
+
         SettingsGroup(title = stringResource(R.string.settings_section_project)) {
             SettingRow(
                 title = stringResource(R.string.settings_github),
@@ -257,6 +271,12 @@ fun OtherScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showThemeDialog = false }) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
                     Text(stringResource(R.string.close))
                 }
             }
@@ -300,6 +320,12 @@ fun OtherScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showLanguageDialog = false }) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
                     Text(stringResource(R.string.close))
                 }
             }

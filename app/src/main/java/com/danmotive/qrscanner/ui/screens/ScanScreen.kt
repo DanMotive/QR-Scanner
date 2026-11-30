@@ -30,12 +30,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -114,6 +120,8 @@ private fun uprightCropRect(image: ImageProxy): RectF {
 
 @Composable
 fun ScanScreen(
+    onHistoryClick: () -> Unit,
+    onScanned: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -125,6 +133,8 @@ fun ScanScreen(
     val scanErrorMessage = stringResource(R.string.scan_error)
     val imageOpenErrorMessage = stringResource(R.string.image_open_error)
     val resetZoomLabel = stringResource(R.string.zoom_reset)
+    val historyTitle = stringResource(R.string.history_title)
+    val shareTitle = stringResource(R.string.share_via)
     val haptic = LocalHapticFeedback.current
 
     var hasPermission by rememberSaveable {
@@ -208,6 +218,7 @@ fun ScanScreen(
                         }
                         if (value != null) {
                             result = value
+                            onScanned(value)
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         } else {
                             Toast.makeText(context, qrNotFoundMessage, Toast.LENGTH_SHORT).show()
@@ -393,6 +404,7 @@ fun ScanScreen(
                                                             .minByOrNull { it.first }?.second
                                                         if (value != null && scanned.compareAndSet(false, true)) {
                                                             result = value
+                                                            onScanned(value)
                                                             haptic.performHapticFeedback(
                                                                 HapticFeedbackType.LongPress
                                                             )
@@ -478,6 +490,16 @@ fun ScanScreen(
                     }
                 ) {
                     // Кнопка, если нет разрешения к камере
+                    Icon(
+                        imageVector = if (permissionDeniedPermanently) {
+                            Icons.Filled.Build
+                        } else {
+                            Icons.Filled.CameraAlt
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
                     Text(
                         stringResource(
                             if (permissionDeniedPermanently) {
@@ -535,12 +557,20 @@ fun ScanScreen(
                     result = null
                     scanned.set(false)
                 },
+                onShare = {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, value)
+                    }
+                    context.startActivity(Intent.createChooser(intent, shareTitle))
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(16.dp)
             )
         }
+
         // Жест зума
         if (result == null && hasPermission) {
             Box(
@@ -588,6 +618,12 @@ fun ScanScreen(
                     .padding(bottom = 32.dp)
                     .background(Color.Black.copy(alpha = 0.45f), CircleShape)
             ) {
+                Icon(
+                    imageVector = Icons.Filled.PhotoLibrary,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
                 Text(stringResource(R.string.scan_from_photo))
             }
         }
@@ -634,6 +670,20 @@ fun ScanScreen(
                     )
                 )
             }
+        }
+
+        IconButton(
+            onClick = onHistoryClick,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 72.dp, end = 16.dp)
+                .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.History,
+                contentDescription = historyTitle,
+                tint = Color.White
+            )
         }
     }
 }

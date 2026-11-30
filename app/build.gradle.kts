@@ -24,8 +24,8 @@ android {
         applicationId = "com.danmotive.qrscanner"
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.3"
+        versionCode = 5
+        versionName = "0.5"
     }
     val keystorePath = System.getenv("KEYSTORE_PATH")
 
@@ -64,7 +64,7 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.core)
+    implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)

@@ -62,15 +62,15 @@ class UpdatesViewModel(application: Application) : AndroidViewModel(application)
             return
         }
 
-        val cooldownUntil = now + UPDATE_CHECK_COOLDOWN_MS
-        repository.markCheckStarted(now)
-        scheduleCooldownExpiry(cooldownUntil)
         _state.value = UpdateState.Checking
 
         viewModelScope.launch {
             try {
                 val remoteVersion = repository.latestVersion()
                 repository.cacheLatestVersion(remoteVersion)
+                val checkedAt = System.currentTimeMillis()
+                repository.markCheckStarted(checkedAt)
+                scheduleCooldownExpiry(checkedAt + UPDATE_CHECK_COOLDOWN_MS)
 
                 _state.value = if (
                     remoteVersion != null &&
@@ -84,6 +84,7 @@ class UpdatesViewModel(application: Application) : AndroidViewModel(application)
                 throw error
             } catch (_: Exception) {
                 _state.value = UpdateState.Error
+                scheduleCooldownExpiry(System.currentTimeMillis() + UPDATE_CHECK_RETRY_DELAY_MS)
             }
         }
     }

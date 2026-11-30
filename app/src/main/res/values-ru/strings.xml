@@ -3,11 +3,12 @@
     <string name="tab_scan">Сканер</string>
     <string name="tab_generate">Генератор</string>
     <string name="tab_other">Другое</string>
-    <string name="scan_placeholder_title">Сканирование QR-кода</string>
-    <string name="scan_placeholder_description">Здесь появится изображение с камеры и распознавание QR-кодов.</string>
-    <string name="generator_placeholder_title">Создание QR-кода</string>
+    <string name="history_title">История</string>
+    <string name="history_scans">Сканы</string>
+    <string name="history_generated">Сгенерированные</string>
+    <string name="history_empty">Пока пусто</string>
+    <string name="back">Назад</string>
     <string name="generator_placeholder_description">Здесь появится штрихкод.</string>
-    <string name="scan_title">Сканирование QR-кода</string>
     <string name="camera_permission_needed">Для сканирования нужен доступ к камере</string>
     <string name="allow_camera">Разрешить камеру</string>
     <string name="camera_permission_blocked">Доступ к камере запрещён в настройках приложения</string>
