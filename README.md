@@ -7,4 +7,4 @@
   </picture>
 </p>
 
-> Under construction. Please wait a release in December 2026.
+> Android-app for scan and generate some types of codes, like QR
