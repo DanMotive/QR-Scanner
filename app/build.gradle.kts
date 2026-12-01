@@ -24,8 +24,8 @@ android {
         applicationId = "com.danmotive.qrscanner"
         minSdk = 29
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.5"
+        versionCode = 6
+        versionName = "1.0"
     }
 
     androidResources {

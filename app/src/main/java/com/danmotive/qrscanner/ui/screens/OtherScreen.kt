@@ -1,6 +1,11 @@
 package com.danmotive.qrscanner.ui.screens
 
 import android.widget.Toast
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,7 +21,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -33,6 +44,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -168,6 +182,7 @@ fun OtherScreen(
         SettingsGroup(title = stringResource(R.string.settings_section_preferences)) {
             SettingRow(
                 title = stringResource(R.string.settings_theme),
+                icon = Icons.Filled.DarkMode,
                 value = themeName,
                 onClick = { showThemeDialog = true }
             )
@@ -177,6 +192,7 @@ fun OtherScreen(
             )
             SettingRow(
                 title = stringResource(R.string.settings_language),
+                icon = Icons.Filled.Language,
                 value = languageName,
                 onClick = { showLanguageDialog = true }
             )
@@ -189,6 +205,7 @@ fun OtherScreen(
         ) {
             SettingRow(
                 title = stringResource(R.string.history_title),
+                icon = Icons.Filled.History,
                 onClick = onHistoryClick
             )
         }
@@ -196,6 +213,7 @@ fun OtherScreen(
         SettingsGroup(title = stringResource(R.string.settings_section_project)) {
             SettingRow(
                 title = stringResource(R.string.settings_github),
+                icon = Icons.Filled.Code,
                 onClick = { openUrl(GITHUB_URL) }
             )
             HorizontalDivider(
@@ -204,6 +222,7 @@ fun OtherScreen(
             )
             SettingRow(
                 title = stringResource(R.string.settings_telegram),
+                icon = Icons.AutoMirrored.Filled.Send,
                 onClick = { openUrl(TELEGRAM_URL) }
             )
         }
@@ -219,10 +238,12 @@ fun OtherScreen(
                 } else {
                     checkUpdatesTitle
                 },
+                icon = Icons.Filled.SystemUpdate,
                 value = updatesValue,
                 loading = updateState == UpdateState.Checking,
                 enabled = updateState != UpdateState.Checking &&
                         (updateState is UpdateState.Available || nextUpdateCheckAt == null),
+                pulseValue = updateState is UpdateState.Available,
                 onClick = {
                     if (updateState is UpdateState.Available) {
                         openUrl("$GITHUB_URL/releases/latest")
@@ -384,8 +405,10 @@ private fun SettingsGroup(
 private fun SettingRow(
     title: String,
     value: String? = null,
+    icon: ImageVector? = null,
     enabled: Boolean = true,
     loading: Boolean = false,
+    pulseValue: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -397,6 +420,14 @@ private fun SettingRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp)
+            )
+        }
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -409,11 +440,34 @@ private fun SettingRow(
                 )
             )
             if (value != null) {
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (pulseValue) {
+                    val transition = rememberInfiniteTransition(label = "update")
+                    val scale by transition.animateFloat(
+                        initialValue = 1f,
+                        targetValue = 1.15f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 600),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "update_scale"
+                    )
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.graphicsLayer {
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                    )
+                } else {
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
         if (loading) {

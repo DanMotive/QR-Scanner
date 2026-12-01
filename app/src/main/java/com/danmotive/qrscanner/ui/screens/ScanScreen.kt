@@ -43,8 +43,10 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -627,8 +629,12 @@ fun ScanScreen(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 32.dp)
-                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                    .padding(bottom = 32.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.67f),
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                elevation = null
             ) {
                 Icon(
                     imageVector = Icons.Filled.PhotoLibrary,
@@ -670,7 +676,7 @@ fun ScanScreen(
                 contentColor = Color.White,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(16.dp)
+                    .padding(start = 16.dp, top = 72.dp)
                     .semantics { contentDescription = resetZoomLabel }
                     .clickable { applyZoom(1f) }
             ) {
@@ -688,7 +694,7 @@ fun ScanScreen(
             onClick = onHistoryClick,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(end = 16.dp)
+                .padding(start = 16.dp, top = 16.dp)
                 .background(Color.Black.copy(alpha = 0.45f), CircleShape)
         ) {
             Icon(
