@@ -6,9 +6,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.RectF
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.Settings
+import android.util.Size
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -20,6 +22,8 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
@@ -99,10 +103,11 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
-import kotlin.math.min
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 private const val RETICLE_WIDTH_FRACTION = 0.68f
+private const val MAX_PHOTO_SIDE = 2048
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -110,18 +115,18 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-@androidx.annotation.OptIn(ExperimentalGetImage::class)
-private fun uprightCropRect(image: ImageProxy): RectF {
-    val crop = image.cropRect
-    val width = image.width.toFloat()
-    val height = image.height.toFloat()
-    return when (image.imageInfo.rotationDegrees) {
-        90 -> RectF(height - crop.bottom, crop.left.toFloat(), height - crop.top, crop.right.toFloat())
-        180 -> RectF(width - crop.right, height - crop.bottom, width - crop.left, height - crop.top)
-        270 -> RectF(crop.top.toFloat(), width - crop.right, crop.bottom.toFloat(), width - crop.left)
-        else -> RectF(crop)
+private fun decodePhoto(context: Context, uri: Uri): Bitmap =
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val side = max(info.size.width, info.size.height)
+        if (side > MAX_PHOTO_SIDE) {
+            val scale = MAX_PHOTO_SIDE.toFloat() / side
+            decoder.setTargetSize(
+                (info.size.width * scale).roundToInt(),
+                (info.size.height * scale).roundToInt()
+            )
+        }
     }
-}
 
 @Composable
 fun ScanScreen(
@@ -209,11 +214,12 @@ fun ScanScreen(
 
             scope.launch {
                 var photoScanner: BarcodeScanner? = null
+                var photoBitmap: Bitmap? = null
 
                 try {
-                    val image = withContext(Dispatchers.IO) {
-                        InputImage.fromFilePath(context, uri)
-                    }
+                    val bitmap = withContext(Dispatchers.IO) { decodePhoto(context, uri) }
+                    photoBitmap = bitmap
+                    val image = InputImage.fromBitmap(bitmap, 0)
                     val client = withContext(Dispatchers.IO) {
                         BarcodeScanning.getClient(
                             BarcodeScannerOptions.Builder()
@@ -244,11 +250,13 @@ fun ScanScreen(
                         }
                         .addOnCompleteListener {
                             client.close()
+                            photoBitmap?.recycle()
                             photoInFlight.set(false)
                             if (screenActive.get()) scanned.set(result != null)
                         }
                 } catch (_: Exception) {
                     photoScanner?.close()
+                    photoBitmap?.recycle()
                     photoInFlight.set(false)
                     scanned.set(result != null)
                     if (screenActive.get()) {
@@ -354,6 +362,16 @@ fun ScanScreen(
                                     .build().also { it.surfaceProvider = view.surfaceProvider }
                                 val analysis = ImageAnalysis.Builder()
                                     .setTargetRotation(rotation)
+                                    .setResolutionSelector(
+                                        ResolutionSelector.Builder()
+                                            .setResolutionStrategy(
+                                                ResolutionStrategy(
+                                                    Size(1280, 720),
+                                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                                                )
+                                            )
+                                            .build()
+                                    )
                                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                     .build()
                                 boundPreview = preview
@@ -377,7 +395,6 @@ fun ScanScreen(
                                                 val image = InputImage.fromMediaImage(
                                                     mediaImage, imageProxy.imageInfo.rotationDegrees
                                                 )
-                                                val crop = uprightCropRect(imageProxy)
                                                 val client = scanner ?: BarcodeScanning.getClient(
                                                     BarcodeScannerOptions.Builder()
                                                         .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
@@ -391,31 +408,17 @@ fun ScanScreen(
                                                                 .isAtLeast(Lifecycle.State.RESUMED)
                                                         ) return@addOnSuccessListener
 
-                                                        val width = previewSize.width.toFloat()
-                                                        val height = previewSize.height.toFloat()
-                                                        if (width <= 0f || height <= 0f) {
-                                                            return@addOnSuccessListener
-                                                        }
-                                                        val visibleWidth = min(
-                                                            crop.width(), crop.height() * width / height
-                                                        )
-                                                        val visibleHeight = min(
-                                                            crop.height(), crop.width() * height / width
-                                                        )
-                                                        val halfSide = min(visibleWidth, visibleHeight) *
-                                                            RETICLE_WIDTH_FRACTION / 2f
+                                                        val centerX = image.width / 2f
+                                                        val centerY = image.height / 2f
                                                         val value = barcodes.asSequence()
-                                                            .filter { it.rawValue != null }
-                                                            .mapNotNull { barcode ->
+                                                            .filter { !it.rawValue.isNullOrBlank() }
+                                                            .minByOrNull { barcode ->
                                                                 val box = barcode.boundingBox
-                                                                    ?: return@mapNotNull null
-                                                                val dx = box.exactCenterX() - crop.centerX()
-                                                                val dy = box.exactCenterY() - crop.centerY()
-                                                                if (abs(dx) <= halfSide && abs(dy) <= halfSide) {
-                                                                    dx * dx + dy * dy to barcode.rawValue
-                                                                } else null
-                                                            }
-                                                            .minByOrNull { it.first }?.second
+                                                                    ?: return@minByOrNull Float.MAX_VALUE
+                                                                val dx = box.exactCenterX() - centerX
+                                                                val dy = box.exactCenterY() - centerY
+                                                                dx * dx + dy * dy
+                                                            }?.rawValue
                                                         if (value != null && scanned.compareAndSet(false, true)) {
                                                             result = value
                                                             onScanned(value)
