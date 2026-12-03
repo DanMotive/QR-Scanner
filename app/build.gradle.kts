@@ -57,10 +57,8 @@ android {
             }
             optimization {
                 enable = true
+                packageScope = setOf("androidx.**")
             }
-            // Без этого файла R8 удаляет конструкторы ComponentRegistrar,
-            // которые ML Kit создаёт рефлексией (сканирование ломается в release).
-            proguardFiles("proguard-rules.pro")
         }
     }
     compileOptions {
